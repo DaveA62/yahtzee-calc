@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Synthetic dice renderer for detector tests</title>
+<script type="importmap">{"imports":{"three":"/tests/node_modules/three/build/three.module.js","three/addons/":"/tests/node_modules/three/examples/jsm/"}}</script>
+<canvas id="gl" width="800" height="600"></canvas>
+<canvas id="flat" width="800" height="600"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { detectDice } from '/detect.js';
+
+const W = 800, H = 600;
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+  5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+function faceTexture(n, body, pip) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = body; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = pip;
+  for (const [x, y] of PIPS[n]) { g.beginPath(); g.arc(64 + x * 30, 64 + y * 30, 11.5, 0, 7); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function tableTexture(kind, rand) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  const base = { felt: '#1f6b4a', wood: '#8a5a33', paper: '#e9e6df', slate: '#2b2f36', cloth: '#b23a48' }[kind];
+  g.fillStyle = base; g.fillRect(0, 0, 512, 512);
+  if (kind === 'wood') for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(40,20,5,${rand() * 0.25})`; g.fillRect(0, rand() * 512, 512, 1 + rand() * 5); }
+  for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${rand() < 0.5 ? '0,0,0' : '255,255,255'},${rand() * 0.12})`; g.fillRect(rand() * 512, rand() * 512, 2, 2); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
+}
+// material order of a box: +x, -x, +y, -y, +z, -z
+const FACE_VALUES = [1, 6, 2, 5, 3, 4];
+const NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map((v) => new THREE.Vector3(...v));
+const STYLES = { white: ['#f4f1e8', '#141414'], ivory: ['#e8dcc0', '#1d1a16'], red: ['#b3191f', '#f5f2ea'], blue: ['#1d3f8f', '#ffffff'], black: ['#1a1a1c', '#f0f0f0'], green: ['#1c7a3e', '#f7f7f0'] };
+
+window.runTrial = function (seed, o = {}) {
+  const rand = rng(seed);
+  const scene = new THREE.Scene();
+  const table = o.table ?? ['felt', 'wood', 'paper', 'slate', 'cloth'][Math.floor(rand() * 5)];
+  const style = o.style ?? ['white', 'white', 'ivory', 'red', 'blue', 'black', 'green'][Math.floor(rand() * 7)];
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ map: tableTexture(table, rand), roughness: 0.95 }));
+  plane.rotation.x = -Math.PI / 2; plane.receiveShadow = true; scene.add(plane);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.9 + rand() * 0.5));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6 + rand() * 1.2);
+  sun.position.set((rand() - 0.5) * 12, 9 + rand() * 4, (rand() - 0.5) * 12);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 });
+  sun.shadow.radius = 4; scene.add(sun);
+
+  const [body, pip] = STYLES[style];
+  const mats = FACE_VALUES.map((v) => new THREE.MeshStandardMaterial({ map: faceTexture(v, body, pip), roughness: 0.35 + rand() * 0.3 }));
+  const geo = new RoundedBoxGeometry(1, 1, 1, 5, 0.09);
+  const tilt = (o.tilt ?? rand() * 22) * Math.PI / 180, dir = rand() * Math.PI * 2;
+  const dist = o.dist ?? (6 + rand() * 6);
+  // Keep every die inside the camera's view, as a player would.
+  const count = o.count ?? 5, gap = o.gap ?? 1.5, R = Math.min(o.spread ?? (1.9 + rand() * 2.5), dist * 0.34);
+  const placed = [], truth = [];
+  for (let i = 0; i < count; i++) {
+    let x, z, tries = 0;
+    do { const a = rand() * 6.283, q = Math.sqrt(rand()) * R; x = Math.cos(a) * q; z = Math.sin(a) * q; tries++; }
+    while (tries < 500 && placed.some((p) => Math.hypot(p[0] - x, p[1] - z) < gap));
+    placed.push([x, z]);
+    const top = Math.floor(rand() * 6);
+    truth.push(FACE_VALUES[top]);
+    const die = new THREE.Mesh(geo, mats);
+    const q = new THREE.Quaternion().setFromUnitVectors(NORMALS[top], new THREE.Vector3(0, 1, 0));
+    const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI * 2);
+    die.quaternion.copy(yaw.multiply(q));
+    die.position.set(x, 0.5, z); die.castShadow = true; die.receiveShadow = true;
+    scene.add(die);
+  }
+  const cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 100);
+  cam.position.set(Math.sin(tilt) * Math.cos(dir) * dist, Math.cos(tilt) * dist, Math.sin(tilt) * Math.sin(dir) * dist);
+  cam.up.set(Math.cos(dir + 1.3), 0.001, Math.sin(dir + 1.3));
+  cam.lookAt(0, 0.5, 0);
+  renderer.render(scene, cam);
+
+  const flat = document.getElementById('flat').getContext('2d', { willReadFrequently: true });
+  flat.filter = o.blur ? `blur(${o.blur}px)` : 'none';
+  flat.drawImage(renderer.domElement, 0, 0);
+  const img = flat.getImageData(0, 0, W, H);
+  if (o.noise) for (let i = 0; i < img.data.length; i++) if (i % 4 !== 3) img.data[i] += (rand() - 0.5) * o.noise;
+  const t0 = performance.now();
+  const res = detectDice(img);
+  const ms = performance.now() - t0;
+  flat.putImageData(img, 0, 0);
+  flat.lineWidth = 2; flat.font = 'bold 20px sans-serif';
+  for (const d of res.dice) { flat.strokeStyle = '#ff0'; flat.beginPath(); flat.arc(d.x, d.y, d.r, 0, 7); flat.stroke(); flat.fillStyle = '#ff0'; flat.fillText(d.value, d.x + d.r, d.y - d.r);
+    flat.strokeStyle = '#0ff'; for (const p of d.pips) { flat.beginPath(); flat.arc(p.x, p.y, p.r + 1, 0, 7); flat.stroke(); } }
+  const sort = (a) => a.slice().sort().join('');
+  return { ok: sort(truth) === sort(res.dice.map((d) => d.value)), truth: sort(truth), got: sort(res.dice.map((d) => d.value)), table, style, tilt: Math.round(tilt * 57.3), dist: +dist.toFixed(1), ms };
+};
+window.ready = true;
+</script>
