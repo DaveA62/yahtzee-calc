@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Yahtzee Eye</title>
+<meta name="description" content="Point your phone at your dice and see the best Yahtzee move: what to keep, what to reroll, or which box to score.">
+<meta name="theme-color" content="#0f3d30">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Yahtzee Eye">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>Yahtzee Eye</h1>
+    <p class="tally"><span id="total">0</span> points<span id="pace"></span></p>
+  </header>
+
+  <section class="tray" aria-label="Camera">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="overlay" width="800" height="600"></canvas>
+    <div class="tray-msg" id="trayMsg">
+      <p id="trayText">Point your camera straight down at your five dice.</p>
+      <button id="startCam" class="btn btn-gold">Turn on camera</button>
+    </div>
+    <p class="seen" id="seen" hidden></p>
+  </section>
+
+  <section class="table" aria-label="Your roll">
+    <div class="dice" id="dice" aria-label="Dice on the table. Tap a die to change it."></div>
+    <div class="rolls" role="group" aria-label="Which roll of this turn">
+      <button data-roll="1" aria-pressed="true">Roll 1</button>
+      <button data-roll="2" aria-pressed="false">Roll 2</button>
+      <button data-roll="3" aria-pressed="false">Roll 3</button>
+    </div>
+    <p class="hint" id="hint"></p>
+  </section>
+
+  <section class="advice" id="advice" aria-live="polite"></section>
+
+  <section class="pad" aria-label="Score card">
+    <h2>Score card</h2>
+    <ol class="rows" id="rows"></ol>
+    <div class="pad-foot">
+      <label class="check"><input type="checkbox" id="autoRoll" checked> Count rolls for me when the dice are picked up</label>
+      <button id="newGame" class="btn btn-plain">Start a new game</button>
+    </div>
+  </section>
+
+  <p class="fine">Advice is exact: it maximises your expected final score for a solo game, using the standard rules (35 bonus at 63, 100 for extra Yahtzees, joker rule).</p>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+  <form class="sheet-card" id="sheetForm">
+    <h3 id="sheetTitle"></h3>
+    <p id="sheetNote"></p>
+    <input id="sheetValue" type="number" inputmode="numeric" min="0" max="50" aria-label="Score">
+    <div class="sheet-actions">
+      <button type="submit" class="btn btn-gold">Save score</button>
+      <button type="button" class="btn btn-plain" id="sheetErase">Erase</button>
+      <button type="button" class="btn btn-plain" id="sheetCancel">Cancel</button>
+    </div>
+  </form>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
